@@ -1112,67 +1112,42 @@ static void guiRenderGreeting(int alpha)
     static int introFrame = 0;
     introFrame++;
 
-    const float t = (float)introFrame * 0.045f;
-    // Smooth fade-in over first 24 frames, modulated by outer fade-out alpha
-    int inAlpha = introFrame * 6;
+    // Deep black PS2 boot backdrop that fades cleanly into the PS5 menu
+    rmDrawRect(0, 0, screenWidth, screenHeight, GS_SETREG_RGBA(0x00, 0x00, 0x00, alpha));
+
+    GSTEXTURE *logo = thmGetTexture(LOGO_PICTURE);
+    if (!logo)
+        return;
+
+    // 3D perspective zoom-out: starts huge (past the screen edges) and
+    // decelerates smoothly to normal size (1.0x), then gently recedes while
+    // fading out via alpha.
+    float scale;
+    if (introFrame < 56) {
+        float u = (float)introFrame / 56.0f;
+        float inv = 1.0f - u;
+        float eased = 1.0f - inv * inv * inv; // cubic ease-out
+        // Perspective 1/z curve: z goes from 0.24 -> 1.00 (scale 4.17x -> 1.0x)
+        float z = 0.24f + 0.76f * eased;
+        scale = 1.0f / z;
+    } else {
+        // Subtle continued 3D drift during hold & fade-out (1.0x -> 0.90x)
+        float extra = (float)(introFrame - 56) / 90.0f;
+        if (extra > 1.0f)
+            extra = 1.0f;
+        scale = 1.0f - 0.10f * extra;
+    }
+
+    // Smooth fade-in over the first 20 frames, then controlled by outer fade-out alpha
+    int inAlpha = (introFrame * 0x80) / 20;
     if (inAlpha > 0x80)
         inAlpha = 0x80;
     int effAlpha = (alpha * inAlpha) >> 7;
 
-    // 1. Deep PS2 midnight-blue cosmic gradient backdrop
-    rmDrawRectGradient(
-        0, 0, screenWidth, screenHeight,
-        GS_SETREG_RGBA(0x02, 0x05, 0x14, alpha),
-        GS_SETREG_RGBA(0x07, 0x16, 0x3A, alpha));
-
-    // 2. Iconic PS2-style translucent vertical crystal towers
-    static const int towerX[7] = {96, 168, 240, 320, 400, 472, 544};
-    static const int towerW[7] = {28, 36, 44, 52, 44, 36, 28};
-    static const int towerH[7] = {150, 210, 260, 300, 260, 210, 150};
-    for (int i = 0; i < 7; i++) {
-        float wave = sinf(t * 1.15f + (float)i * 0.75f);
-        int h = towerH[i] + (int)(wave * 24.0f);
-        int y = (screenHeight - h) >> 1;
-        int aTop = (effAlpha * (14 + (i == 3 ? 10 : 0))) >> 7;
-        int aBot = (effAlpha * 4) >> 7;
-        rmDrawRectGradient(
-            towerX[i] - (towerW[i] >> 1), y, towerW[i], h,
-            GS_SETREG_RGBA(0x18, 0x4E, 0xD8, aTop),
-            GS_SETREG_RGBA(0x06, 0x14, 0x40, aBot));
-        // Thin bright top cap on each crystal pillar
-        rmDrawRect(
-            towerX[i] - (towerW[i] >> 1), y, towerW[i], 2,
-            GS_SETREG_RGBA(0x50, 0x98, 0xFF, (effAlpha * 28) >> 7));
-    }
-
-    // 3. Seven orbiting PS2 blue/cyan light orbs
-    const float cx = (float)(screenWidth >> 1);
-    const float cy = (float)(screenHeight >> 1);
-    for (int i = 0; i < 7; i++) {
-        float angle = t * (1.25f + (float)(i % 3) * 0.18f) + (float)i * 0.8975979f;
-        float rx = 115.0f + 55.0f * sinf(t * 0.7f + (float)i);
-        float ry = 42.0f + 22.0f * cosf(t * 0.6f + (float)i * 1.3f);
-        int ox = (int)(cx + cosf(angle) * rx);
-        int oy = (int)(cy + sinf(angle) * ry);
-        int haloA = (effAlpha * 22) >> 7;
-        int midA = (effAlpha * 48) >> 7;
-        int coreA = (effAlpha * 96) >> 7;
-        rmDrawRect(ox - 12, oy - 12, 24, 24, GS_SETREG_RGBA(0x18, 0x58, 0xF0, haloA));
-        rmDrawRect(ox - 6, oy - 6, 12, 12, GS_SETREG_RGBA(0x40, 0xA0, 0xFF, midA));
-        rmDrawRect(ox - 3, oy - 3, 6, 6, GS_SETREG_RGBA(0xB8, 0xE8, 0xFF, coreA));
-    }
-
-    // 4. Centered logo + sleek horizontal PS2 light accent
-    GSTEXTURE *logo = thmGetTexture(LOGO_PICTURE);
-    if (logo) {
-        u64 mycolor = GS_SETREG_RGBA(0x80, 0x80, 0x80, effAlpha);
-        rmDrawPixmap(logo, screenWidth >> 1, (gTheme->usedHeight >> 1) - 8, ALIGN_CENTER, logo->Width, logo->Height, SCALING_RATIO, mycolor);
-    }
-
-    int barW = (int)(180.0f + 40.0f * sinf(t * 1.4f));
-    rmDrawRect(
-        (screenWidth - barW) >> 1, (screenHeight >> 1) + 64, barW, 2,
-        GS_SETREG_RGBA(0x38, 0x88, 0xFF, (effAlpha * 72) >> 7));
+    int drawW = (int)((float)logo->Width * scale);
+    int drawH = (int)((float)logo->Height * scale);
+    u64 mycolor = GS_SETREG_RGBA(0x80, 0x80, 0x80, effAlpha);
+    rmDrawPixmap(logo, screenWidth >> 1, gTheme->usedHeight >> 1, ALIGN_CENTER, drawW, drawH, SCALING_RATIO, mycolor);
 }
 
 void guiShowGameLaunchSplash(void)

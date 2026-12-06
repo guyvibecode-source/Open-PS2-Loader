@@ -568,6 +568,23 @@ static GSTEXTURE *getGameImageTexture(image_cache_t *cache, void *support, struc
 static GSTEXTURE *gLastWallpaperTex = NULL;
 static GSTEXTURE *gLastGameLogoTex = NULL;
 
+// Queue one uncached game's art per frame so all covers, logos, and backgrounds
+// preload automatically in the background without needing to scroll through the list.
+static void prefetchNextCacheArt(image_cache_t *cache, struct menu_list *menu)
+{
+    if (!cache || !menu || !menu->item || !menu->item->pagestart || cache->count <= 1)
+        return;
+
+    submenu_list_t *walk = menu->item->pagestart;
+    int uid = cache->userId;
+    for (int n = 0; walk && n < cache->count; n++, walk = walk->next) {
+        if (walk->item.cache_id[uid] == -1) {
+            getGameImageTexture(cache, menu->item->userdata, &walk->item);
+            break; // queue at most one per frame to keep UI smooth
+        }
+    }
+}
+
 GSTEXTURE *thmGetLastWallpaper(void)
 {
     return (gLastWallpaperTex && gLastWallpaperTex->Mem) ? gLastWallpaperTex : NULL;
@@ -594,6 +611,9 @@ static void drawGameImage(struct menu_list *menu, struct submenu_list *item, con
         } else if (gameImage->cache && gameImage->cache->suffix && !strcmp(gameImage->cache->suffix, "LGO")) {
             gLastGameLogoTex = texture;
         }
+
+        // Automatically preload remaining game logos in the background
+        prefetchNextCacheArt(gameImage->cache, menu);
 
         if (gameImage->overlayTexture) {
             rmDrawOverlayPixmap(&gameImage->overlayTexture->source, elem->posX, elem->posY, elem->aligned, elem->width, elem->height, elem->scaled, gDefaultCol,
@@ -1226,11 +1246,11 @@ static void drawCardShelf(struct menu_list *menu, struct submenu_list *item, con
         const int cx = (int)(rowCentre + ((float)i - shelf->focus) * (float)stride);
         const int cy = baseY + (shelf->cardHeight >> 1) - (int)((float)shelf->lift * prox);
 
-        // Skip cards completely outside the screen bounds to save GS fillrate.
+        // Always fetch/preload the cover even if off-screen, then skip drawing if outside viewport.
+        GSTEXTURE *cover = getGameImageTexture(shelf->cache, menu->item->userdata, &walk->item);
+
         if (cx + (w >> 1) < 0 || cx - (w >> 1) > screenWidth)
             continue;
-
-        GSTEXTURE *cover = getGameImageTexture(shelf->cache, menu->item->userdata, &walk->item);
 
         if (cover && cover->Mem) {
             /* Dim the unfocused cards. The focused one then reads as focused on
@@ -1349,6 +1369,10 @@ static void drawCoverWallpaper(struct menu_list *menu, struct submenu_list *item
 
         if (cover && !cover->Mem)
             cover = NULL; // still streaming in on the IO thread
+
+        // Automatically preload remaining game backgrounds in the background
+        if (cover)
+            prefetchNextCacheArt(wp->cache, menu);
     }
 
     // Focus moved, or the art just finished loading: start a crossfade.
