@@ -1160,12 +1160,7 @@ static void drawCardShelf(struct menu_list *menu, struct submenu_list *item, con
     if (stride <= 0)
         return;
 
-    int visible = (elem->width / stride) + 1;
-
-    if (visible > SHELF_MAX_CARDS)
-        visible = SHELF_MAX_CARDS;
-    if (visible <= 0)
-        return;
+    int visible = SHELF_MAX_CARDS;
 
     /* Culling: walk only the page OPL already computed, never the whole list.
        A library can hold hundreds of titles; the shelf shows a handful. */
@@ -1230,6 +1225,10 @@ static void drawCardShelf(struct menu_list *menu, struct submenu_list *item, con
         // Grow about the centre, and rise.
         const int cx = (int)(rowCentre + ((float)i - shelf->focus) * (float)stride);
         const int cy = baseY + (shelf->cardHeight >> 1) - (int)((float)shelf->lift * prox);
+
+        // Skip cards completely outside the screen bounds to save GS fillrate.
+        if (cx + (w >> 1) < 0 || cx - (w >> 1) > screenWidth)
+            continue;
 
         GSTEXTURE *cover = getGameImageTexture(shelf->cache, menu->item->userdata, &walk->item);
 
